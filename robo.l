@@ -26,6 +26,9 @@ whitespace [ \t\r\n]+
 "text"         { return TEXT; }
 "const"        { return CONST; }
 "when"         { return WHEN; }
+
+"orwhen"       { return ORWHEN; }
+
 "then"         { return THEN; }
 "otherwise"    { return OTHERWISE; }
 "repeat"       { return REPEAT; }

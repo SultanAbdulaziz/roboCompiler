@@ -1,16 +1,36 @@
 %{
 #include <stdio.h>
+#include <string.h>
+
+extern FILE *yyin;
+extern int lexicalError;
+extern int yylineno;
+
+typedef enum {
+    RVAR,
+    RCONST,
+    RTASK
+} Rtype;
+typedef struct{
+    char *name;
+    Rtype rtype;
+} Symbol;
+Symbol symbols[256];
+
+int symbolCount = 0;
+int parsingError = 0;
+int semanticError = 0;
+int i;
 
 int yylex();
 void yyerror(const char *s);
-extern FILE *yyin;
-int parsingError = 0;
-extern int lexicalError;
-extern int yylineno;
+void semantic_error(const char *s, const char *name);
+void addSymbol(char *name, Rtype rtype);
+int  symbolLookup(const char *name, const Rtype rtype);
 %}
 
 %token 
-ROBOT TASK BEGIN_KW END NUM TEXT CONST WHEN THEN OTHERWISE REPEAT TIMES 
+ROBOT TASK BEGIN_KW END NUM TEXT CONST WHEN ORWHEN THEN OTHERWISE REPEAT TIMES 
 MOVE TURN SAY SCAN DO PLUS MINUS MULT DIV MOD ASSIGN 
 EQ NE LE LT GE GT LPAREN RPAREN SEMI COMMA DOT ID NUM_LITERAL TEXT_LITERAL
 
@@ -32,6 +52,9 @@ tasks:
     | /* ε */
 task_def:
     TASK ID BEGIN_KW statements END SEMI
+    {
+        addSymbol($2, RTASK);
+    }
 main_block:
     BEGIN_KW statements END DOT
 statements:
@@ -57,11 +80,18 @@ type:
     | TEXT
 const_decl:
     CONST ID ASSIGN literal
+    { 
+        addSymbol($2, RCONST);
+    }
 literal:
     NUM_LITERAL
     | TEXT_LITERAL
 assign_stmt:
     ID ASSIGN expression
+    {
+        if(symbolLookup($1, RCONST) == 1)
+            semantic_error("cannot modify constant", $1);
+    }
 move_stmt:
     MOVE expression
 turn_stmt:
@@ -70,11 +100,23 @@ say_stmt:
     SAY expression_list
 scan_stmt:
     SCAN ID
+    {
+        if(symbolLookup($2, RCONST) == 1)
+            semantic_error("cannot modify constant", $2);
+
+    }
 call_stmt:
     DO ID
+    {
+        if(symbolLookup($2, RTASK) == 0)
+            semantic_error("call to undefined task", $2);
+    }
 when_stmt: 
-    WHEN expression THEN statements END
-    | WHEN expression THEN statements OTHERWISE statements END
+    WHEN expression THEN statements orwhen_stmt END
+    | WHEN expression THEN statements orwhen_stmt OTHERWISE statements END
+orwhen_stmt:
+    /* ε */
+    | ORWHEN expression THEN statements orwhen_stmt
 repeat_stmt:
     REPEAT exp TIMES statements END
 expression:
@@ -115,7 +157,7 @@ int main(int argc, char *argv[]){
     if(parsingError)
         return -1;
 
-    if(lexicalError)
+    if(lexicalError || semanticError)
         fprintf(stdout, "Parsing completed with errors.\n");
     else
         fprintf(stdout, "Parsing completed successfully: no errors.\n");
@@ -127,4 +169,23 @@ int main(int argc, char *argv[]){
 void yyerror(const char *s){
     fprintf(stdout, "Syntax error at line %d\n", yylineno);
     parsingError = 1;
+}
+
+void semantic_error(const char *s, const char *name){
+    fprintf(stdout, "Semantic error at line %d: %s '%s'\n", yylineno, s, name);
+    semanticError = 1;
+}
+
+void addSymbol(char *name, Rtype rtype){
+    Symbol sym = {name, rtype};
+    symbols[symbolCount++] = sym;
+}
+
+int symbolLookup(const char *name, const Rtype rtype){
+    for(i = 0; i<symbolCount; i++){
+        if(strcmp(symbols[i].name, name) == 0 && symbols[i].rtype == rtype){
+            return 1;
+        }
+    }
+    return 0;
 }
