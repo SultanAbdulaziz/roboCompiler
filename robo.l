@@ -5,6 +5,7 @@
 #include "robo.tab.h"
 void yyerror(const char *s);
 int lexicalError = 0;
+#define YY_USER_ACTION yylloc.first_line = yylineno; yylloc.last_line = yylineno;
 %}
 
 %option noyywrap

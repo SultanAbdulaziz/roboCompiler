@@ -1,5 +1,6 @@
 %{
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern FILE *yyin;
@@ -15,7 +16,8 @@ typedef struct{
     char *name;
     Rtype rtype;
 } Symbol;
-Symbol symbols[256];
+Symbol *symbols = NULL;
+int symbolCapacity = 0;
 
 int symbolCount = 0;
 int parsingError = 0;
@@ -24,10 +26,12 @@ int i;
 
 int yylex();
 void yyerror(const char *s);
-void semantic_error(const char *s, const char *name);
+void semantic_error(const char *s, const char *name, int line);
 void addSymbol(char *name, Rtype rtype);
 int  symbolLookup(const char *name, const Rtype rtype);
 %}
+
+%locations
 
 %token 
 ROBOT TASK BEGIN_KW END NUM TEXT CONST WHEN ORWHEN THEN OTHERWISE REPEAT TIMES 
@@ -49,7 +53,7 @@ Program:
     ROBOT ID SEMI tasks main_block
 tasks:
     tasks task_def
-    | /* ε */
+    | %empty
 task_def:
     TASK ID BEGIN_KW statements END SEMI
     {
@@ -75,6 +79,9 @@ simple_stmt:
     | call_stmt
 decl:
     type ID
+    {
+        addSymbol($2, RVAR);
+    }
 type:
     NUM
     | TEXT
@@ -90,7 +97,7 @@ assign_stmt:
     ID ASSIGN expression
     {
         if(symbolLookup($1, RCONST) == 1)
-            semantic_error("cannot modify constant", $1);
+            semantic_error("cannot modify constant", $1, @1.first_line);
     }
 move_stmt:
     MOVE expression
@@ -102,20 +109,20 @@ scan_stmt:
     SCAN ID
     {
         if(symbolLookup($2, RCONST) == 1)
-            semantic_error("cannot modify constant", $2);
+            semantic_error("cannot modify constant", $2, @2.first_line);
 
     }
 call_stmt:
     DO ID
     {
         if(symbolLookup($2, RTASK) == 0)
-            semantic_error("call to undefined task", $2);
+            semantic_error("call to undefined task", $2, @2.first_line);
     }
 when_stmt: 
     WHEN expression THEN statements orwhen_stmt END
     | WHEN expression THEN statements orwhen_stmt OTHERWISE statements END
 orwhen_stmt:
-    /* ε */
+    %empty
     | ORWHEN expression THEN statements orwhen_stmt
 repeat_stmt:
     REPEAT exp TIMES statements END
@@ -149,11 +156,19 @@ expression_list:
 
 int main(int argc, char *argv[]){
     
+    if(argc < 2)
+        return 1;
+
     yyin = fopen(argv[1], "r");
-    if(yyin){
-        yyparse();
-        fclose(yyin);
-    }
+    if(!yyin)
+        return 1;
+
+    yyparse();
+    fclose(yyin);
+
+    for(i = 0; i < symbolCount; i++)
+        free(symbols[i].name);
+    free(symbols);
     if(parsingError)
         return -1;
 
@@ -171,12 +186,21 @@ void yyerror(const char *s){
     parsingError = 1;
 }
 
-void semantic_error(const char *s, const char *name){
-    fprintf(stdout, "Semantic error at line %d: %s '%s'\n", yylineno, s, name);
+void semantic_error(const char *s, const char *name, int line){
+    fprintf(stdout, "Semantic error at line %d: %s '%s'\n", line, s, name);
     semanticError = 1;
 }
 
 void addSymbol(char *name, Rtype rtype){
+    if(symbolCount == symbolCapacity){
+        int capacity = symbolCapacity ? symbolCapacity * 2 : 256;
+        Symbol *resized = realloc(symbols, capacity * sizeof(Symbol));
+        if(!resized)
+            exit(EXIT_FAILURE);
+        symbols = resized;
+        symbolCapacity = capacity;
+    }
+
     Symbol sym = {name, rtype};
     symbols[symbolCount++] = sym;
 }
